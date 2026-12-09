@@ -32,3 +32,7 @@ postgres_data/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Generated README
+generate-context.js
+
