@@ -4,6 +4,8 @@
 -- ============================================================================
 
 -- Limpeza opcional caso reexecutado manualmente no DBeaver
+DROP TABLE IF EXISTS operacoes CASCADE;
+DROP TABLE IF EXISTS estornos CASCADE;
 DROP TABLE IF EXISTS resgates_vantagens CASCADE;
 DROP TABLE IF EXISTS creditos_semestrais CASCADE;
 DROP TABLE IF EXISTS transferencias_moedas CASCADE;
@@ -33,7 +35,7 @@ CREATE TABLE usuarios (
     email VARCHAR(255) NOT NULL UNIQUE,
     login VARCHAR(100) NOT NULL UNIQUE,
     senha_hash VARCHAR(255) NOT NULL,
-    tipo VARCHAR(20) NOT NULL CHECK (tipo IN ('ALUNO', 'PROFESSOR', 'EMPRESA')),
+    tipo VARCHAR(20) NOT NULL CHECK (tipo IN ('ALUNO', 'PROFESSOR', 'EMPRESA', 'ADMIN')),
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -105,7 +107,7 @@ CREATE TABLE transacoes (
     id BIGSERIAL PRIMARY KEY,
     data_hora TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     quantidade INTEGER NOT NULL CHECK (quantidade > 0),
-    tipo VARCHAR(20) NOT NULL CHECK (tipo IN ('TRANSFERENCIA', 'CREDITO', 'RESGATE'))
+    tipo VARCHAR(20) NOT NULL CHECK (tipo IN ('TRANSFERENCIA', 'CREDITO', 'RESGATE', 'ESTORNO'))
 );
 
 -- 4.2 Transferências de Moedas (Professor -> Aluno)
@@ -141,12 +143,54 @@ CREATE TABLE resgates_vantagens (
     aluno_id BIGINT NOT NULL,
     vantagem_id BIGINT NOT NULL,
     codigo_cupom VARCHAR(50) NOT NULL UNIQUE,
+    -- Ciclo de vida do cupom (Release 3 - funcionalidade 2.3, padrão State)
+    status VARCHAR(30) NOT NULL DEFAULT 'AGUARDANDO_UTILIZACAO'
+        CHECK (status IN ('SOLICITADO', 'AGUARDANDO_UTILIZACAO', 'CONFIRMADO', 'CANCELADO', 'EXPIRADO')),
+    expira_em TIMESTAMP NULL,
+    confirmado_em TIMESTAMP NULL,
+    cancelado_em TIMESTAMP NULL,
     CONSTRAINT fk_resgate_transacao
         FOREIGN KEY (transacao_id) REFERENCES transacoes(id) ON DELETE CASCADE,
     CONSTRAINT fk_resgate_aluno
         FOREIGN KEY (aluno_id) REFERENCES alunos(usuario_id) ON DELETE RESTRICT,
     CONSTRAINT fk_resgate_vantagem
         FOREIGN KEY (vantagem_id) REFERENCES vantagens(id) ON DELETE RESTRICT
+);
+
+-- 4.5 Estornos (transação compensatória; a original é preservada) - Release 3, funcionalidade 2.6
+CREATE TABLE estornos (
+    transacao_id BIGINT PRIMARY KEY,
+    transacao_origem_id BIGINT NOT NULL UNIQUE,
+    solicitante_id BIGINT NULL,
+    motivo TEXT NOT NULL,
+    CONSTRAINT fk_estorno_transacao
+        FOREIGN KEY (transacao_id) REFERENCES transacoes(id) ON DELETE CASCADE,
+    CONSTRAINT fk_estorno_origem
+        FOREIGN KEY (transacao_origem_id) REFERENCES transacoes(id) ON DELETE CASCADE,
+    CONSTRAINT fk_estorno_solicitante
+        FOREIGN KEY (solicitante_id) REFERENCES usuarios(id) ON DELETE SET NULL
+);
+
+-- 4.6 Operações (padrão Command): registro, execução, cancelamento e estorno - Release 3, funcionalidade 2.6
+CREATE TABLE operacoes (
+    id BIGSERIAL PRIMARY KEY,
+    tipo VARCHAR(30) NOT NULL CHECK (tipo IN ('ENVIO_MOEDAS', 'RESGATE_VANTAGEM', 'ESTORNO')),
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDENTE'
+        CHECK (status IN ('PENDENTE', 'EFETIVADA', 'CANCELADA', 'FALHA', 'ESTORNADA')),
+    solicitante_id BIGINT NULL,
+    dados JSONB NOT NULL DEFAULT '{}'::jsonb,
+    transacao_id BIGINT NULL UNIQUE,
+    operacao_origem_id BIGINT NULL,
+    agendada_para TIMESTAMP NULL,
+    mensagem_erro TEXT NULL,
+    criada_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    atualizada_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_operacao_solicitante
+        FOREIGN KEY (solicitante_id) REFERENCES usuarios(id) ON DELETE SET NULL,
+    CONSTRAINT fk_operacao_transacao
+        FOREIGN KEY (transacao_id) REFERENCES transacoes(id) ON DELETE CASCADE,
+    CONSTRAINT fk_operacao_origem
+        FOREIGN KEY (operacao_origem_id) REFERENCES operacoes(id) ON DELETE CASCADE
 );
 
 -- ============================================================================
@@ -160,6 +204,10 @@ CREATE INDEX idx_transf_professor ON transferencias_moedas(professor_id);
 CREATE INDEX idx_transf_aluno ON transferencias_moedas(aluno_id);
 CREATE INDEX idx_resgates_aluno ON resgates_vantagens(aluno_id);
 CREATE INDEX idx_resgates_vantagem ON resgates_vantagens(vantagem_id);
+CREATE INDEX idx_resgates_status_expira ON resgates_vantagens(status, expira_em);
+CREATE INDEX idx_operacoes_solicitante ON operacoes(solicitante_id);
+CREATE INDEX idx_operacoes_status_agenda ON operacoes(status, agendada_para);
+CREATE INDEX idx_operacoes_origem ON operacoes(operacao_origem_id);
 
 -- ============================================================================
 -- 6. CARGA INICIAL DE DADOS (SEED PARA TESTES E VISUALIZAÇÃO NO DBEAVER)
@@ -184,7 +232,9 @@ INSERT INTO usuarios (id, nome, email, login, senha_hash, tipo) VALUES
     (4, 'Rafael Lopes de Souza', 'rafael.lopes@sga.pucminas.br', 'rafael.lopes', 'pbkdf2$600000$4944336b2db3bcbc90bb2b3723fa94af$ca7fd99fe4a353c90ef01d23e3fa8c58f6aad0c561f7a6fa82d73727699ec62ccf1560f1cf965743aa8ac5ffb3d273b373feabcc28d21a18e5f3c11a2938086d', 'ALUNO'),
     -- Empresas Parceiras
     (5, 'Cantina Universitária Gourmet', 'contato@cantinagourmet.com.br', 'cantina.gourmet', 'pbkdf2$600000$4944336b2db3bcbc90bb2b3723fa94af$ca7fd99fe4a353c90ef01d23e3fa8c58f6aad0c561f7a6fa82d73727699ec62ccf1560f1cf965743aa8ac5ffb3d273b373feabcc28d21a18e5f3c11a2938086d', 'EMPRESA'),
-    (6, 'Livraria & Papelaria TechBook', 'parceria@techbook.com.br', 'techbook', 'pbkdf2$600000$4944336b2db3bcbc90bb2b3723fa94af$ca7fd99fe4a353c90ef01d23e3fa8c58f6aad0c561f7a6fa82d73727699ec62ccf1560f1cf965743aa8ac5ffb3d273b373feabcc28d21a18e5f3c11a2938086d', 'EMPRESA');
+    (6, 'Livraria & Papelaria TechBook', 'parceria@techbook.com.br', 'techbook', 'pbkdf2$600000$4944336b2db3bcbc90bb2b3723fa94af$ca7fd99fe4a353c90ef01d23e3fa8c58f6aad0c561f7a6fa82d73727699ec62ccf1560f1cf965743aa8ac5ffb3d273b373feabcc28d21a18e5f3c11a2938086d', 'EMPRESA'),
+    -- Administrador (estorno de operações - Release 3)
+    (7, 'Administrador do Sistema', 'admin@moedaestudantil.local', 'admin', 'pbkdf2$600000$4944336b2db3bcbc90bb2b3723fa94af$ca7fd99fe4a353c90ef01d23e3fa8c58f6aad0c561f7a6fa82d73727699ec62ccf1560f1cf965743aa8ac5ffb3d273b373feabcc28d21a18e5f3c11a2938086d', 'ADMIN');
 
 SELECT setval('usuarios_id_seq', (SELECT MAX(id) FROM usuarios));
 
@@ -227,6 +277,17 @@ INSERT INTO creditos_semestrais (transacao_id, professor_id, semestre) VALUES
 INSERT INTO transferencias_moedas (transacao_id, professor_id, aluno_id, motivo) VALUES
     (3, 1, 3, 'Excelente participação nas entregas de modelagem UML da Sprint 1.');
 
-INSERT INTO resgates_vantagens (transacao_id, aluno_id, vantagem_id, codigo_cupom) VALUES
-    (4, 3, 1, 'CUPOM-2026-A8F9K2');
+INSERT INTO resgates_vantagens (transacao_id, aluno_id, vantagem_id, codigo_cupom, status, expira_em, confirmado_em) VALUES
+    (4, 3, 1, 'CUPOM-2026-A8F9K2', 'CONFIRMADO', '2026-11-17 12:15:00', '2026-10-18 13:02:00');
+
+-- 6.8 Operações (histórico do padrão Command) das transações de exemplo
+INSERT INTO operacoes (id, tipo, status, solicitante_id, dados, transacao_id, criada_em, atualizada_em) VALUES
+    (1, 'ENVIO_MOEDAS', 'EFETIVADA', 1,
+        '{"professorId":1,"alunoId":3,"quantidade":250,"motivo":"Excelente participação nas entregas de modelagem UML da Sprint 1.","professorNome":"Profa. Milena Menezes Adão","alunoNome":"Kaio Silva"}',
+        3, '2026-10-15 19:30:00', '2026-10-15 19:30:00'),
+    (2, 'RESGATE_VANTAGEM', 'EFETIVADA', 3,
+        '{"alunoId":3,"vantagemId":1,"quantidade":100,"alunoNome":"Kaio Silva","vantagemNome":"Combo Lanche + Suco Natural","empresaNome":"Cantina Universitária Gourmet"}',
+        4, '2026-10-18 12:15:00', '2026-10-18 12:15:00');
+
+SELECT setval('operacoes_id_seq', (SELECT MAX(id) FROM operacoes));
 

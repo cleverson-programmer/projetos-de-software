@@ -317,7 +317,8 @@ try {
     assert.equal(statusDe(() => verificarToken(t, { segredo, agora })), 401, `token ${nome} → 401`);
   }
   assert.equal(statusDe(() => verificarToken(undefined, { segredo, agora })), 401);
-  assert.equal(statusDe(() => verificarToken(assinarToken({ sub: 3, tipo: 'ADMIN' }, { segredo, agora }), { segredo, agora })), 401, 'tipo desconhecido');
+  assert.equal(statusDe(() => verificarToken(assinarToken({ sub: 3, tipo: 'ROOT' }, { segredo, agora }), { segredo, agora })), 401, 'tipo desconhecido');
+  assert.equal(statusDe(() => verificarToken(assinarToken({ sub: 7, tipo: 'ADMIN' }, { segredo, agora }), { segredo, agora })), 'sem erro', 'ADMIN é perfil válido');
 
   const reqAluno = { auth: { id: 3, tipo: 'ALUNO' } };
   exigirPerfil(reqAluno, 'ALUNO');

@@ -7,7 +7,27 @@ export const ROTULOS_PERFIL = {
   ALUNO: 'Aluno',
   PROFESSOR: 'Professor',
   EMPRESA: 'Empresa parceira',
+  ADMIN: 'Administrador',
 };
+
+/** Cor do badge por situação de resgate (2.3) ou de operação (2.6). */
+const CLASSE_BADGE_STATUS = {
+  AGUARDANDO_UTILIZACAO: 'badge-warning',
+  PENDENTE: 'badge-warning',
+  CONFIRMADO: 'badge-ativa',
+  EFETIVADA: 'badge-ativa',
+  CANCELADO: 'badge-inativa',
+  CANCELADA: 'badge-inativa',
+  EXPIRADO: 'badge-inativa',
+  ESTORNADA: 'badge-inativa',
+  FALHA: 'badge-erro',
+};
+
+/** Badge da situação de um resgate ou operação (`status` + `statusRotulo` vindos da API). */
+export function renderBadgeStatus(status, rotulo) {
+  const classe = CLASSE_BADGE_STATUS[status] || 'badge-info';
+  return `<span class="badge ${classe}">${escapeHtml(rotulo || status)}</span>`;
+}
 
 /** Escapa um valor para uso seguro em innerHTML (texto e atributos entre aspas). */
 export function escapeHtml(str) {

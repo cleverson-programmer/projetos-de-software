@@ -19,3 +19,15 @@ export const LOGIN_JANELA_MS = 900000;
 
 /** Intervalo de verificação do crédito semestral automático (1 hora). */
 export const INTERVALO_CREDITO_MS = 3600000;
+
+/** Prazo de validade de um cupom de resgate, em dias, contado a partir do resgate (2.3). */
+export const PRAZO_VALIDADE_CUPOM_DIAS = 30;
+
+/** Intervalo do job que expira cupons vencidos e executa operações agendadas (1 minuto). */
+export const INTERVALO_MANUTENCAO_MS = 60000;
+
+/** Antecedência máxima para agendar um envio de moedas (2.6), em dias. */
+export const AGENDAMENTO_MAXIMO_DIAS = 30;
+
+/** Tamanho máximo do motivo de um estorno. */
+export const MOTIVO_ESTORNO_TAMANHO_MAXIMO = 500;

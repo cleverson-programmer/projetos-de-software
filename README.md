@@ -91,6 +91,7 @@ Os testes não usam framework; são scripts com `node:assert`. Sem `DB_PATH`, el
 ```bash
 npm run test:dao
 npm run test:servicos
+npm run test:release3
 ```
 
 ### 5. Recriar o banco (opcional)
@@ -110,8 +111,11 @@ Todas usam a senha **`123456`**.
 | Professor | `milena.adao`, `marco.costa` |
 | Aluno | `kaio.silva`, `rafael.lopes` |
 | Empresa | `cantina.gourmet`, `techbook` |
+| Administrador (Release 3) | `admin` |
 
 As senhas do seed ficam armazenadas com PBKDF2. Bancos antigos, com o hash legado do seed, são migrados automaticamente na abertura do banco, sem alterar a senha de login.
+
+> O usuário `admin` só existe em bancos criados a partir do schema atual. Em um banco que já existia, a migração da Release 3 **não** cria administrador; crie um com `npm run admin:criar -- <login> <senha> [email]`. Detalhes da Release 3 em [`docs/Release-3/IMPLEMENTACAO.md`](docs/Release-3/IMPLEMENTACAO.md).
 
 ---
 

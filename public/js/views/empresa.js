@@ -12,6 +12,7 @@ import {
   renderEstadoVazio,
   renderFoto,
   renderValor,
+  renderBadgeStatus,
 } from '../util.js';
 import { aplicarMascaraCNPJ, ativarMascara } from '../mascaras.js';
 
@@ -123,23 +124,39 @@ export function renderListaVantagens(vantagens) {
   return `<div class="cards-grid">${vantagens.map(cardVantagemEmpresa).join('')}</div>`;
 }
 
+function situacaoResgateEmpresa(r) {
+  if (r.status === 'AGUARDANDO_UTILIZACAO' && r.expiraEm) {
+    return `<span class="subtext">Válido até ${escapeHtml(formatarData(r.expiraEm))}</span>`;
+  }
+  if (r.status === 'CONFIRMADO' && r.confirmadoEm) {
+    return `<span class="subtext">Em ${escapeHtml(formatarData(r.confirmadoEm))}</span>`;
+  }
+  return '';
+}
+
 export function renderResgatesRecebidos(extrato) {
   const resgates = extrato.transacoes || [];
   const tabela = resgates.length
     ? `<div class="table-responsive">
         <table class="data-table">
-          <thead><tr><th>Data</th><th>Código do cupom</th><th>Vantagem</th><th>Aluno</th><th>Moedas</th></tr></thead>
+          <thead><tr><th>Data</th><th>Código do cupom</th><th>Vantagem</th><th>Aluno</th><th>Moedas</th><th>Situação</th><th>Ação</th></tr></thead>
           <tbody>${resgates
-            .map(
-              (r) => `
+            .map((r) => {
+              const podeConfirmar = Array.isArray(r.acoes) && r.acoes.includes('confirmar');
+              const botao = podeConfirmar
+                ? `<button type="button" class="btn btn-sm btn-primary" data-confirmar-resgate="${Number(r.id)}" data-codigo="${escapeHtml(r.codigoCupom)}">Confirmar utilização</button>`
+                : '';
+              return `
             <tr>
               <td>${escapeHtml(formatarData(r.dataHora))}</td>
               <td><code class="codigo-inline">${escapeHtml(r.codigoCupom)}</code></td>
               <td>${escapeHtml(r.vantagemNome)}</td>
               <td>${escapeHtml(r.alunoNome)}</td>
               <td class="col-valor">${renderValor(r.quantidade, true)}</td>
-            </tr>`
-            )
+              <td>${renderBadgeStatus(r.status, r.statusRotulo)}${situacaoResgateEmpresa(r)}</td>
+              <td class="actions-cell">${botao}</td>
+            </tr>`;
+            })
             .join('')}</tbody>
         </table>
       </div>`
@@ -148,7 +165,7 @@ export function renderResgatesRecebidos(extrato) {
   return `
     <div class="card">
       <div class="card-header"><h2>Resgates recebidos</h2></div>
-      <p class="helper-text">Use o código do cupom para conferir a troca presencial com o aluno.</p>
+      <p class="helper-text">Confira o código do cupom apresentado pelo aluno e confirme a utilização. Cupons confirmados, cancelados ou expirados não podem mais ser usados.</p>
       ${tabela}
     </div>`;
 }
@@ -304,9 +321,31 @@ function montarVantagens() {
 
 function montarResgates() {
   return async (painel, { vigente }) => {
-    const extrato = await apiRequest('/api/extrato');
+    const inicial = await apiRequest('/api/extrato');
     if (!vigente()) return;
-    painel.innerHTML = renderResgatesRecebidos(extrato);
+    // O painel é reaproveitado entre abas: a escuta fica num contêiner próprio desta aba.
+    painel.innerHTML = '<div id="resgates-recebidos"></div>';
+    const area = painel.querySelector('#resgates-recebidos');
+    area.innerHTML = renderResgatesRecebidos(inicial);
+
+    area.addEventListener('click', async (e) => {
+      const botao = e.target.closest('[data-confirmar-resgate]');
+      if (!botao) return;
+      if (!window.confirm(`Confirmar a utilização do cupom ${botao.dataset.codigo}? Esta ação não pode ser desfeita.`)) return;
+      botao.disabled = true;
+      try {
+        const res = await apiRequest(`/api/resgates/${Number(botao.dataset.confirmarResgate)}/confirmar`, { method: 'PATCH' });
+        mostrarMensagem(res.message);
+      } catch (erro) {
+        mostrarErro(erro);
+      }
+      try {
+        const extrato = await apiRequest('/api/extrato');
+        if (vigente()) area.innerHTML = renderResgatesRecebidos(extrato);
+      } catch (erro) {
+        mostrarErro(erro);
+      }
+    });
   };
 }
 

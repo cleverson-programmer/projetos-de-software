@@ -698,6 +698,29 @@ code {
   border: 1px solid rgba(148, 163, 184, 0.35);
 }
 
+/* Release 3: situação de resgates e operações */
+.badge-erro {
+  background: rgba(239, 68, 68, 0.16);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+}
+
+.status-linha {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.35rem;
+}
+
+.texto-erro {
+  color: #f87171;
+}
+
+input[type='datetime-local'] {
+  color-scheme: dark;
+}
+
 /* Resgate concluído: código do cupom em destaque */
 .resgate-sucesso {
   border-color: rgba(16, 185, 129, 0.5);

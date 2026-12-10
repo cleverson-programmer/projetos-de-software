@@ -11,6 +11,7 @@ import { autenticarRequisicao, exigirPerfil, exigirProprietario, obterSegredo } 
 import { criarErro, traduzirErroBanco } from './utils/erros.js';
 import { avisarConfiguracaoEmail } from './config/mail.js';
 import { iniciarCreditoSemestral } from './jobs/creditoSemestralJob.js';
+import { iniciarManutencao } from './jobs/manutencaoJob.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -236,6 +237,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
   server.listen(PORT, () => {
     // Crédito semestral automático (na subida e de hora em hora); nunca disparado por import.
     iniciarCreditoSemestral();
+    // Expiração de cupons vencidos e execução de envios agendados (a cada minuto).
+    iniciarManutencao();
     console.log(`Servidor MVC rodando em http://localhost:${PORT}`);
   });
 }

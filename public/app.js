@@ -10,11 +10,13 @@ import { iniciarLogin } from './js/views/login.js';
 import { abasAluno } from './js/views/aluno.js';
 import { abasProfessor } from './js/views/professor.js';
 import { abasEmpresa } from './js/views/empresa.js';
+import { abasAdmin } from './js/views/admin.js';
 
 const ABAS_POR_PERFIL = {
   ALUNO: abasAluno,
   PROFESSOR: abasProfessor,
   EMPRESA: abasEmpresa,
+  ADMIN: abasAdmin,
 };
 
 const el = (id) => document.getElementById(id);

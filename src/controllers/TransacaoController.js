@@ -7,6 +7,10 @@ export class TransacaoController {
 
   async enviarMoedas(req, res) {
     const resultado = await this.service.enviarMoedas(req.auth.id, req.body || {});
+    if (resultado.agendada) {
+      res.sendJson(202, { message: 'Envio de moedas agendado. Você pode cancelá-lo até a execução.', ...resultado });
+      return;
+    }
     res.sendJson(201, { message: 'Moedas enviadas com sucesso.', ...resultado });
   }
 

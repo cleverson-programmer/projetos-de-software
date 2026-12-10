@@ -12,8 +12,10 @@ import {
   renderEstadoVazio,
   renderFoto,
   renderValor,
+  renderBadgeStatus,
 } from '../util.js';
 import { aplicarMascaraCPF, aplicarMascaraRG, ativarMascara } from '../mascaras.js';
+import { montarHistorico } from './operacoes.js';
 
 // ---------------------------------------------------------------------------
 // Renderização (pura)
@@ -84,6 +86,18 @@ export function renderPerfilAluno(aluno, instituicoes = []) {
     </div>`;
 }
 
+function situacaoResgate(item) {
+  const validade =
+    item.status === 'AGUARDANDO_UTILIZACAO' && item.expiraEm
+      ? ` <span class="subtext">Válido até ${escapeHtml(formatarData(item.expiraEm))}</span>`
+      : '';
+  const podeCancelar = Array.isArray(item.acoes) && item.acoes.includes('cancelar');
+  const botao = podeCancelar
+    ? ` <button type="button" class="btn btn-sm btn-outline" data-cancelar-resgate="${Number(item.id)}">Cancelar e devolver moedas</button>`
+    : '';
+  return `<span class="status-linha">${renderBadgeStatus(item.status, item.statusRotulo)}${botao}</span>${validade}`;
+}
+
 function linhaExtratoAluno(item) {
   if (item.tipo === 'RESGATE') {
     return `
@@ -94,8 +108,27 @@ function linhaExtratoAluno(item) {
           <strong>${escapeHtml(item.vantagemNome)}</strong>
           <span class="subtext">${escapeHtml(item.empresaNome)}</span>
           <span class="subtext">Cupom: <code>${escapeHtml(item.codigoCupom)}</code></span>
+          ${situacaoResgate(item)}
         </td>
         <td class="col-valor">${renderValor(item.quantidade, false)}</td>
+      </tr>`;
+  }
+  if (item.tipo === 'ESTORNO') {
+    // Estorno de resgate devolve moedas ao aluno; estorno de um envio recebido as retira.
+    const devolucao = item.tipoOrigem === 'RESGATE';
+    const titulo = devolucao
+      ? `Moedas devolvidas: ${item.vantagemNome || 'resgate cancelado'}`
+      : `Estorno de moedas recebidas${item.professorNome ? ` de ${item.professorNome}` : ''}`;
+    return `
+      <tr>
+        <td>${escapeHtml(formatarData(item.dataHora))}</td>
+        <td><span class="badge badge-info">Estorno</span></td>
+        <td>
+          <strong>${escapeHtml(titulo)}</strong>
+          <span class="subtext">Motivo: ${escapeHtml(item.motivo)}</span>
+          <span class="subtext">Referente à transação #${Number(item.transacaoOrigemId)}</span>
+        </td>
+        <td class="col-valor">${renderValor(item.quantidade, devolucao)}</td>
       </tr>`;
   }
   return `
@@ -181,6 +214,7 @@ export function renderResgateSucesso(res) {
       <p><strong>${escapeHtml(v.nome)}</strong> — ${escapeHtml(v.empresaNome)}</p>
       <p class="hint">Código do cupom (apresente na troca presencial):</p>
       <p class="codigo-cupom">${escapeHtml(res.codigo)}</p>
+      ${res.expiraEm ? `<p class="hint">Válido até <strong>${escapeHtml(formatarData(res.expiraEm))}</strong>. Até lá você pode cancelá-lo no Extrato e receber as moedas de volta.</p>` : ''}
       <p>Novo saldo: <strong>${escapeHtml(formatarMoedas(res.novoSaldo))}</strong></p>
       <p class="hint">${escapeHtml(textoEmail(res.emailAlunoEnviado, 'com o cupom para você'))}</p>
       <p class="hint">${escapeHtml(textoEmail(res.emailEmpresaEnviado, 'de conferência para o parceiro'))}</p>
@@ -250,10 +284,32 @@ function montarPerfil(ctx) {
 
 function montarExtrato(ctx) {
   return async (painel, { vigente }) => {
-    const extrato = await apiRequest('/api/extrato');
+    const inicial = await apiRequest('/api/extrato');
     if (!vigente()) return;
-    painel.innerHTML = renderExtratoAluno(extrato);
-    ctx.atualizarSaldo(extrato.saldoMoedas);
+    // O painel é reaproveitado entre abas: a escuta fica num contêiner próprio desta aba.
+    painel.innerHTML = '<div id="extrato-aluno"></div>';
+    const area = painel.querySelector('#extrato-aluno');
+    const desenhar = (extrato) => {
+      area.innerHTML = renderExtratoAluno(extrato);
+      ctx.atualizarSaldo(extrato.saldoMoedas);
+    };
+    desenhar(inicial);
+
+    area.addEventListener('click', async (e) => {
+      const botao = e.target.closest('[data-cancelar-resgate]');
+      if (!botao) return;
+      if (!window.confirm('Cancelar este resgate? O cupom deixará de valer e as moedas voltarão ao seu saldo.')) return;
+      botao.disabled = true;
+      try {
+        const res = await apiRequest(`/api/resgates/${Number(botao.dataset.cancelarResgate)}/cancelar`, { method: 'PATCH' });
+        mostrarMensagem(res.message);
+        const extrato = await apiRequest('/api/extrato');
+        if (vigente()) desenhar(extrato);
+      } catch (erro) {
+        mostrarErro(erro);
+        botao.disabled = false;
+      }
+    });
   };
 }
 
@@ -306,5 +362,6 @@ export function abasAluno(ctx) {
     { id: 'perfil', rotulo: 'Meu Perfil', montar: montarPerfil(ctx) },
     { id: 'extrato', rotulo: 'Extrato', montar: montarExtrato(ctx) },
     { id: 'vantagens', rotulo: 'Vantagens', montar: montarVantagens(ctx) },
+    { id: 'operacoes', rotulo: 'Histórico de operações', montar: montarHistorico(ctx) },
   ];
 }

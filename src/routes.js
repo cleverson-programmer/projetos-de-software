@@ -5,6 +5,8 @@ import { ProfessorController } from './controllers/ProfessorController.js';
 import { AuthController } from './controllers/AuthController.js';
 import { VantagemController } from './controllers/VantagemController.js';
 import { TransacaoController } from './controllers/TransacaoController.js';
+import { ResgateController } from './controllers/ResgateController.js';
+import { OperacaoController } from './controllers/OperacaoController.js';
 
 const instituicaoController = new InstituicaoEnsinoController();
 const alunoController = new AlunoController();
@@ -13,6 +15,8 @@ const professorController = new ProfessorController();
 const authController = new AuthController();
 const vantagemController = new VantagemController();
 const transacaoController = new TransacaoController();
+const resgateController = new ResgateController();
+const operacaoController = new OperacaoController();
 
 /**
  * Tabela de rotas da API.
@@ -20,7 +24,7 @@ const transacaoController = new TransacaoController();
  * - `metodo`: método HTTP.
  * - `padrao`: RegExp aplicada ao pathname; os grupos de captura viram `params` (strings).
  * - `publica: true`: dispensa autenticação. Rotas sem esta marca exigem token (seguro por omissão).
- * - `perfis`: perfis autorizados (ALUNO, PROFESSOR, EMPRESA); sem a lista, qualquer perfil autenticado.
+ * - `perfis`: perfis autorizados (ALUNO, PROFESSOR, EMPRESA, ADMIN); sem a lista, qualquer perfil autenticado.
  * - `proprietario`: perfil dono do recurso; o primeiro parâmetro da URL deve ser o id do usuário autenticado.
  * - `handler(req, res, params)`: executa a ação (pode ser assíncrono).
  */
@@ -155,5 +159,45 @@ export const rotas = [
     padrao: /^\/api\/creditos-semestrais\/executar$/,
     perfis: ['PROFESSOR'],
     handler: (req, res) => transacaoController.executarCreditoSemestral(req, res),
+  },
+
+  // Ciclo de vida dos resgates (Release 3 - 2.3, padrão State); a posse é conferida no service
+  {
+    metodo: 'PATCH',
+    padrao: /^\/api\/resgates\/(\d+)\/confirmar$/,
+    perfis: ['EMPRESA'],
+    handler: (req, res, [id]) => resgateController.confirmar(req, res, id),
+  },
+  {
+    metodo: 'PATCH',
+    padrao: /^\/api\/resgates\/(\d+)\/cancelar$/,
+    perfis: ['ALUNO'],
+    handler: (req, res, [id]) => resgateController.cancelar(req, res, id),
+  },
+
+  // Histórico e reversão de operações (Release 3 - 2.6, padrão Command)
+  {
+    metodo: 'GET',
+    padrao: /^\/api\/operacoes$/,
+    perfis: ['ALUNO', 'PROFESSOR', 'ADMIN'],
+    handler: (req, res) => operacaoController.listar(req, res),
+  },
+  {
+    metodo: 'GET',
+    padrao: /^\/api\/operacoes\/(\d+)$/,
+    perfis: ['ALUNO', 'PROFESSOR', 'ADMIN'],
+    handler: (req, res, [id]) => operacaoController.buscar(req, res, id),
+  },
+  {
+    metodo: 'POST',
+    padrao: /^\/api\/operacoes\/(\d+)\/cancelar$/,
+    perfis: ['ALUNO', 'PROFESSOR', 'ADMIN'],
+    handler: (req, res, [id]) => operacaoController.cancelar(req, res, id),
+  },
+  {
+    metodo: 'POST',
+    padrao: /^\/api\/operacoes\/(\d+)\/estornar$/,
+    perfis: ['ADMIN'],
+    handler: (req, res, [id]) => operacaoController.estornar(req, res, id),
   },
 ];

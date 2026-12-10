@@ -9,6 +9,8 @@
     "professores:importar": "node database/importar_professores.mjs",
     "test:dao": "node src/dao/test_dao.js",
     "test:servicos": "node src/services/test_servicos.js",
+    "test:release3": "node src/services/test_release3.js",
+    "admin:criar": "node database/criar_admin.mjs",
     "start": "node src/server.js"
   },
   "keywords": [

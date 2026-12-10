@@ -38,12 +38,17 @@ export class AuthService {
 
   /**
    * Carrega o perfil completo (Aluno, Professor ou EmpresaParceira) de um usuário.
+   * O administrador não tem tabela própria: o perfil é o próprio Usuario.
    * @returns {import('../models/Usuario.js').Usuario | null}
    */
   carregarPerfil(id, tipo) {
     if (tipo === 'ALUNO') return this.alunoDAO.findById(id);
     if (tipo === 'PROFESSOR') return this.professorDAO.findById(id);
     if (tipo === 'EMPRESA') return this.empresaDAO.findById(id);
+    if (tipo === 'ADMIN') {
+      const usuario = this.usuarioDAO.findById(id);
+      return usuario && usuario.tipo === 'ADMIN' ? usuario : null;
+    }
     return null;
   }
 }

@@ -3,6 +3,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { gerarHashSenha } from '../utils/senha.js';
+import { migrarSchema } from './migracoes.js';
+
+export { migrarSchema };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -81,6 +84,10 @@ export function getDatabase() {
       db.exec(schemaSql);
     }
 
+    const alteracoes = migrarSchema(db, SCHEMA_PATH);
+    if (dbExists && alteracoes.length > 0) {
+      console.log(`[Banco] Schema atualizado para a Release 3: ${alteracoes.join('; ')}.`);
+    }
     migrarSenhasLegadas(db);
     dbInstance = db;
   }
@@ -95,24 +102,39 @@ export function fecharDatabase() {
   if (dbInstance) {
     dbInstance.close();
     dbInstance = null;
+    profundidadeTransacao = 0;
   }
 }
+
+/** Quantas chamadas de `withTransaction` estão abertas na conexão (0 = nenhuma). */
+let profundidadeTransacao = 0;
 
 /**
  * Executa uma operação dentro de uma transação atômica (BEGIN / COMMIT / ROLLBACK).
  * Essencial para a estratégia de herança JOINED (ex.: inserir/atualizar em `usuarios` e `alunos`).
  *
+ * Pode ser aninhada: uma chamada feita dentro de outra usa um SAVEPOINT e participa da
+ * transação externa (ex.: o comando de uma operação executa o DAO e registra o resultado
+ * na tabela `operacoes` atomicamente). Se a chamada interna falhar, só o trecho dela é
+ * desfeito e o erro sobe para a externa. O callback deve ser síncrono (sem `await`).
+ *
  * @param {(db: DatabaseSync) => any} callback
  */
 export function withTransaction(callback) {
   const db = getDatabase();
-  db.exec('BEGIN IMMEDIATE TRANSACTION;');
+  const aninhada = profundidadeTransacao > 0;
+  const savepoint = `sp_${profundidadeTransacao}`;
+
+  db.exec(aninhada ? `SAVEPOINT ${savepoint};` : 'BEGIN IMMEDIATE TRANSACTION;');
+  profundidadeTransacao += 1;
   try {
     const result = callback(db);
-    db.exec('COMMIT;');
+    profundidadeTransacao -= 1;
+    db.exec(aninhada ? `RELEASE ${savepoint};` : 'COMMIT;');
     return result;
   } catch (error) {
-    db.exec('ROLLBACK;');
+    profundidadeTransacao -= 1;
+    db.exec(aninhada ? `ROLLBACK TO ${savepoint}; RELEASE ${savepoint};` : 'ROLLBACK;');
     throw error;
   }
 }

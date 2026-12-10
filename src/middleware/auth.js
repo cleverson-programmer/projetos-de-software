@@ -3,7 +3,7 @@ import { TOKEN_TTL_SEGUNDOS } from '../config/regras.js';
 import { UsuarioDAO } from '../dao/UsuarioDAO.js';
 import { criarErro } from '../utils/erros.js';
 
-const TIPOS_VALIDOS = ['ALUNO', 'PROFESSOR', 'EMPRESA'];
+const TIPOS_VALIDOS = ['ALUNO', 'PROFESSOR', 'EMPRESA', 'ADMIN'];
 const REGEX_BASE64URL = /^[A-Za-z0-9_-]+$/;
 const MSG_SESSAO_INVALIDA = 'Sessão inválida ou expirada. Faça login novamente.';
 

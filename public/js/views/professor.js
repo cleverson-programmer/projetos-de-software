@@ -12,6 +12,7 @@ import {
   renderEstadoVazio,
   renderValor,
 } from '../util.js';
+import { montarHistorico } from './operacoes.js';
 
 // ---------------------------------------------------------------------------
 // Renderização (pura)
@@ -89,6 +90,11 @@ export function renderFormEnviarMoedas(destinatarios, saldo) {
           <label for="envio-motivo">Motivo do reconhecimento *</label>
           <textarea id="envio-motivo" required rows="3" maxlength="1000" placeholder="Ex.: Participação excelente na aula de hoje"></textarea>
         </div>
+        <div class="form-group">
+          <label for="envio-agendar">Agendar envio (opcional)</label>
+          <input type="datetime-local" id="envio-agendar" aria-describedby="envio-agendar-ajuda" />
+          <p class="hint" id="envio-agendar-ajuda">Deixe em branco para enviar agora. Envios agendados ficam pendentes e podem ser cancelados no Histórico de operações até a data escolhida.</p>
+        </div>
         <div class="form-actions">
           <button type="submit" class="btn btn-primary" id="btn-enviar-moedas">Enviar moedas</button>
         </div>
@@ -108,7 +114,27 @@ export function renderResultadoEnvio(res) {
     <p class="hint">${escapeHtml(email)}</p>`;
 }
 
+export function renderResultadoAgendamento(res) {
+  const op = res.operacao || {};
+  return `
+    <p>Envio de <strong>${escapeHtml(formatarMoedas(op.quantidade))}</strong> agendado para <strong>${escapeHtml(formatarData(op.agendadaPara))}</strong> (operação #${Number(op.id)}).</p>
+    <p class="hint">As moedas só serão debitadas na execução. Para desistir, cancele a operação no Histórico de operações.</p>`;
+}
+
 function linhaExtratoProfessor(item) {
+  if (item.tipo === 'ESTORNO') {
+    return `
+      <tr>
+        <td>${escapeHtml(formatarData(item.dataHora))}</td>
+        <td><span class="badge badge-info">Estorno</span></td>
+        <td>
+          <strong>Envio a ${escapeHtml(item.alunoNome || 'aluno')} estornado</strong>
+          <span class="subtext">Motivo: ${escapeHtml(item.motivo)}</span>
+          <span class="subtext">Referente à transação #${Number(item.transacaoOrigemId)}</span>
+        </td>
+        <td class="col-valor">${renderValor(item.quantidade, true)}</td>
+      </tr>`;
+  }
   if (item.tipo === 'CREDITO') {
     return `
       <tr>
@@ -203,14 +229,22 @@ function montarEnvio(ctx) {
       const botao = painel.querySelector('#btn-enviar-moedas');
       botao.disabled = true;
       try {
-        const res = await apiRequest('/api/transacoes/enviar-moedas', {
-          method: 'POST',
-          body: {
-            alunoId: Number(painel.querySelector('#envio-aluno').value),
-            quantidade: Number(painel.querySelector('#envio-quantidade').value),
-            motivo: painel.querySelector('#envio-motivo').value,
-          },
-        });
+        const agendar = painel.querySelector('#envio-agendar').value;
+        const corpo = {
+          alunoId: Number(painel.querySelector('#envio-aluno').value),
+          quantidade: Number(painel.querySelector('#envio-quantidade').value),
+          motivo: painel.querySelector('#envio-motivo').value,
+        };
+        // datetime-local vem no horário local; o servidor recebe ISO (UTC).
+        if (agendar) corpo.agendarPara = new Date(agendar).toISOString();
+
+        const res = await apiRequest('/api/transacoes/enviar-moedas', { method: 'POST', body: corpo });
+        if (res.agendada) {
+          resultado.innerHTML = renderResultadoAgendamento(res);
+          form.reset();
+          mostrarMensagem(res.message);
+          return;
+        }
         ctx.atualizarSaldo(res.saldoProfessor);
         painel.querySelector('#envio-saldo').textContent = `Saldo: ${formatarMoedas(res.saldoProfessor)}`;
         resultado.innerHTML = renderResultadoEnvio(res);
@@ -244,5 +278,6 @@ export function abasProfessor(ctx) {
     { id: 'painel', rotulo: 'Painel', montar: montarPainel(ctx) },
     { id: 'enviar', rotulo: 'Enviar Moedas', montar: montarEnvio(ctx) },
     { id: 'extrato', rotulo: 'Extrato', montar: montarExtrato(ctx) },
+    { id: 'operacoes', rotulo: 'Histórico de operações', montar: montarHistorico(ctx) },
   ];
 }

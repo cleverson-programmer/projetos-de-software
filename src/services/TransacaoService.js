@@ -4,9 +4,13 @@ import { AlunoDAO } from '../dao/AlunoDAO.js';
 import { EmpresaParceiraDAO } from '../dao/EmpresaParceiraDAO.js';
 import { VantagemDAO } from '../dao/VantagemDAO.js';
 import { EmailService } from './EmailService.js';
+import { OperacaoService } from './OperacaoService.js';
 import { criarEstrategiasExtrato } from './extrato/ExtratoEstrategias.js';
-import { CREDITO_SEMESTRAL_MOEDAS } from '../config/regras.js';
+import { EnvioMoedasOperacao } from '../models/operacoes/EnvioMoedasOperacao.js';
+import { ResgateVantagemOperacao } from '../models/operacoes/ResgateVantagemOperacao.js';
+import { AGENDAMENTO_MAXIMO_DIAS, CREDITO_SEMESTRAL_MOEDAS } from '../config/regras.js';
 import { criarErro } from '../utils/erros.js';
+import { somarDias } from '../utils/datas.js';
 import { semestreAtual } from '../utils/semestre.js';
 import { inteiroPositivo } from '../utils/validacao.js';
 
@@ -20,7 +24,8 @@ export class TransacaoService {
     empresaDAO = new EmpresaParceiraDAO(),
     emailService = new EmailService(),
     vantagemDAO = new VantagemDAO(),
-    estrategiasExtrato = null
+    estrategiasExtrato = null,
+    operacaoService = null
   ) {
     this.transacaoDAO = transacaoDAO;
     this.professorDAO = professorDAO;
@@ -30,18 +35,24 @@ export class TransacaoService {
     this.estrategiasExtrato =
       estrategiasExtrato ??
       criarEstrategiasExtrato({ transacaoDAO, professorDAO, alunoDAO, empresaDAO });
+    // Invoker do padrão Command: toda operação de envio/resgate passa a ser registrada no histórico.
+    this.operacaoService = operacaoService ?? new OperacaoService({ transacaoDAO, emailService });
   }
 
   /**
    * Professor envia moedas a um aluno (motivo obrigatório, saldo suficiente).
-   * Delega a validação de domínio ao Information Expert (`Professor.enviarMoedas`)
-   * e persiste de forma atômica no `TransacaoDAO`. O e-mail ao aluno só é enviado
-   * depois do COMMIT e, se falhar, a transação permanece (`emailEnviado: false`).
+   * Delega a validação de domínio ao Information Expert (`Professor.enviarMoedas`), encapsula
+   * o pedido num comando (`EnvioMoedasOperacao`) e o entrega ao `OperacaoService`, que o
+   * registra e executa de forma atômica. O e-mail ao aluno só é enviado depois do COMMIT e,
+   * se falhar, a transação permanece (`emailEnviado: false`).
+   *
+   * Com `agendarPara` (data/hora ISO futura), a operação só é registrada como PENDENTE e
+   * executada automaticamente no horário; até lá o professor pode cancelá-la.
    *
    * @param {number} professorId professor autenticado
-   * @param {{ alunoId: unknown, quantidade: unknown, motivo: unknown }} dados
+   * @param {{ alunoId: unknown, quantidade: unknown, motivo: unknown, agendarPara?: unknown }} dados
    */
-  async enviarMoedas(professorId, { alunoId, quantidade, motivo } = {}) {
+  async enviarMoedas(professorId, { alunoId, quantidade, motivo, agendarPara } = {}) {
     const idAluno = inteiroPositivo(alunoId);
     if (idAluno === null) {
       throw criarErro(400, 'Informe o aluno que receberá as moedas.');
@@ -63,23 +74,33 @@ export class TransacaoService {
       throw criarErro(400, `O motivo deve ter no máximo ${MOTIVO_TAMANHO_MAXIMO} caracteres.`);
     }
 
-    const resultado = this.transacaoDAO.registrarTransferencia({
-      professorId: transferenciaDominio.professorId,
-      alunoId: transferenciaDominio.alunoId,
-      quantidade: transferenciaDominio.quantidade,
-      motivo: transferenciaDominio.motivo,
+    const quando = this.#validarAgendamento(agendarPara);
+
+    // GoF Command: o pedido vira um objeto independente de quem solicita ou executa
+    const operacao = new EnvioMoedasOperacao({
+      solicitanteId: professor.id,
+      dados: {
+        professorId: transferenciaDominio.professorId,
+        alunoId: transferenciaDominio.alunoId,
+        quantidade: transferenciaDominio.quantidade,
+        motivo: transferenciaDominio.motivo,
+        professorNome: professor.nome,
+        alunoNome: aluno.nome,
+      },
     });
 
-    const emailEnviado = await this.emailService.notificarRecebimento({
-      aluno: resultado.aluno,
-      professor: resultado.professor,
-      quantidade: transferenciaDominio.quantidade,
-      motivo: transferenciaDominio.motivo,
-      novoSaldo: resultado.saldoAluno,
-    });
+    if (quando) {
+      this.operacaoService.agendar(operacao, quando);
+      return { agendada: true, operacao, saldoProfessor: professor.saldoMoedas + transferenciaDominio.quantidade };
+    }
+
+    const { resultado, notificacoes } = await this.operacaoService.solicitarEExecutar(operacao);
+    const { emailEnviado = false } = notificacoes;
 
     const { transferencia } = resultado;
     return {
+      agendada: false,
+      operacao,
       transacao: {
         id: transferencia.id,
         dataHora: transferencia.dataHora,
@@ -93,10 +114,28 @@ export class TransacaoService {
     };
   }
 
+  /** Converte `agendarPara` em Date (ou `null` se não informado), validando a janela permitida. */
+  #validarAgendamento(agendarPara) {
+    if (agendarPara === undefined || agendarPara === null || agendarPara === '') return null;
+    const quando = typeof agendarPara === 'string' ? new Date(agendarPara) : null;
+    if (!quando || Number.isNaN(quando.getTime())) {
+      throw criarErro(400, 'Data de agendamento inválida.');
+    }
+    const agora = this.operacaoService.relogio();
+    if (quando.getTime() <= agora.getTime()) {
+      throw criarErro(400, 'O agendamento deve ser para uma data e hora futuras.');
+    }
+    if (quando.getTime() > somarDias(agora, AGENDAMENTO_MAXIMO_DIAS).getTime()) {
+      throw criarErro(400, `O envio pode ser agendado para no máximo ${AGENDAMENTO_MAXIMO_DIAS} dias à frente.`);
+    }
+    return quando;
+  }
+
   /**
    * Aluno resgata uma vantagem: delega a validação de domínio ao Information Expert
-   * (`Aluno.resgatarVantagem`), persiste atomicamente com código de cupom único e,
-   * depois do COMMIT, envia o cupom ao aluno e a conferência ao parceiro (MESMO código).
+   * (`Aluno.resgatarVantagem`), encapsula o pedido num comando (`ResgateVantagemOperacao`)
+   * executado atomicamente pelo `OperacaoService` (cupom único, estado "Aguardando utilização")
+   * e, depois do COMMIT, envia o cupom ao aluno e a conferência ao parceiro (MESMO código).
    *
    * @param {number} alunoId aluno autenticado
    * @param {string | number} vantagemId
@@ -116,26 +155,28 @@ export class TransacaoService {
     // GRASP (Information Expert): Aluno valida existência, disponibilidade e saldo da vantagem
     alunoAtual.resgatarVantagem(vantagemAtual);
 
-    const { resgate, vantagem, novoSaldo, aluno, empresa } = this.transacaoDAO.registrarResgate({
-      alunoId,
-      vantagemId: idVantagem,
+    // GoF Command: o resgate vira uma operação registrada no histórico
+    const operacao = new ResgateVantagemOperacao({
+      solicitanteId: alunoAtual.id,
+      dados: {
+        alunoId: alunoAtual.id,
+        vantagemId: idVantagem,
+        quantidade: vantagemAtual.custoMoedas,
+        alunoNome: alunoAtual.nome,
+        vantagemNome: vantagemAtual.nome,
+        empresaNome: vantagemAtual.empresaNome ?? null,
+      },
     });
-    const codigo = resgate.codigoCupom;
-    const dadosVantagem = { nome: vantagem.nome, custoMoedas: vantagem.custoMoedas, empresaNome: empresa.nome };
-
-    const [emailAlunoEnviado, emailEmpresaEnviado] = await Promise.all([
-      this.emailService.enviarCupomAluno({ aluno, vantagem: dadosVantagem, codigo }),
-      this.emailService.enviarConferenciaParceiro({
-        empresa,
-        aluno,
-        vantagem: dadosVantagem,
-        codigo,
-        dataHora: resgate.dataHora,
-      }),
-    ]);
+    const { resultado, notificacoes } = await this.operacaoService.solicitarEExecutar(operacao);
+    const { resgate, vantagem, novoSaldo, empresa } = resultado;
+    const { emailAlunoEnviado = false, emailEmpresaEnviado = false } = notificacoes;
 
     return {
-      codigo,
+      operacao,
+      codigo: resgate.codigoCupom,
+      status: resgate.status,
+      statusRotulo: resgate.estado.rotulo,
+      expiraEm: resgate.expiraEm,
       vantagem: {
         id: vantagem.id,
         nome: vantagem.nome,
