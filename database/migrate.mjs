@@ -9,7 +9,7 @@ export async function migrateDatabase({ includeBootstrap = true } = {}) {
     await client.query('SELECT pg_advisory_xact_lock(7262026)');
     await client.query('CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
     for (const name of migrations) {
-      if (!includeBootstrap && ['003_dados_iniciais.mjs', '004_dados_exemplo_adicionais.mjs'].includes(name)) continue;
+      if (!includeBootstrap && ['003_dados_iniciais.mjs', '004_dados_exemplo_adicionais.mjs', '006_historico_e_admin.mjs'].includes(name)) continue;
       const exists = await client.query('SELECT name FROM schema_migrations WHERE name = $1', [name]);
       if (exists.rowCount) continue;
       if (name.endsWith('.sql')) await client.query(await fs.readFile(new URL(name, folder), 'utf8'));

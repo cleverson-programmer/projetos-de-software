@@ -1,8 +1,17 @@
 # Moeda Estudantil
 
-Aplicação com painéis de aluno, professor e empresa. HTML/CSS/JavaScript puro, Node.js 24, PostgreSQL 16 e Nodemailer.
+Aplicação com painéis de aluno, professor, empresa e administrador. HTML/CSS/JavaScript puro, Node.js 24, PostgreSQL 16 e Nodemailer.
 
 Inclui autenticação com sessão, cadastro, créditos semestrais, envio de moedas com motivo, saldos/extratos, vantagens com fotos, resgates, cupons e emails. Permissões são verificadas no backend, além da navegação por perfil.
+
+Release 3:
+- **2.3 Ciclo de vida dos resgates (padrão State):** o cupom fica Aguardando utilização com validade de 30 dias. Pode passar a Utilizado, Cancelado (com devolução das moedas) ou Expirado.
+- **2.6 Histórico e reversão de operações (padrão Command):**
+  - envio de moedas agendado e cancelável enquanto pendente;
+  - histórico de operações;
+  - estorno administrativo que preserva a transação original.
+
+Detalhes em [Release 3: implementação](docs/Release-3/IMPLEMENTACAO.md).
 
 ## Iniciar com Docker
 
@@ -20,6 +29,9 @@ O entrypoint aplica as migrations antes de iniciar o servidor. Em uma base nova,
 | Professor | professor.demo | Professor@123456 |
 | Empresa — cantina | empresa.demo | Empresa@123456 |
 | Empresa — livraria | livraria.demo | Empresa@123456 |
+| Administrador (estornos) | admin.demo | Admin@123456 |
+
+A conta administrativa é criada pela migration 006 com DEFAULT_ADMIN_PASSWORD e DEFAULT_ADMIN_EMAIL. Em publicação, definir essas variáveis antes da primeira execução ou trocar a senha em Minha conta.
 
 As contas adicionais, vínculos e vantagens estão em [Dados de demonstração](docs/DADOS_DEMONSTRACAO.md). Todas usam as mesmas variáveis DEFAULT_*_PASSWORD por perfil. O aluno começa com zero moedas; o professor recebe 1.000 no semestre. As contas de professor/aluno padrão pertencem à PUC Minas.
 
@@ -67,7 +79,7 @@ Créditos são sincronizados na inicialização, a cada minuto e nas operações
 
     npm run jobs:once
 
-Esse comando efetua créditos e envia emails pendentes; não é um teste.
+Esse comando efetua créditos, expira cupons vencidos, executa envios agendados cujo horário chegou e envia emails pendentes; não é um teste. No servidor, a expiração de cupons e os agendamentos também rodam a cada minuto. A validade do cupom pode ser alterada por CUPOM_VALIDADE_DIAS (padrão 30).
 
 ## Sessões e permissões
 

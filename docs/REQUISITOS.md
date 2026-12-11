@@ -31,7 +31,9 @@ A validação funcional será manual, conforme solicitado. "Implementado" nesta 
 | Login/senha para os três perfis | Login real, hashes scrypt novos, verificação real de BCrypt/PBKDF2 anteriores, sessão persistida com expiração e logout. |
 | Autenticação obrigatória | Somente login, cadastros iniciais e consulta de instituições são públicos; demais APIs exigem sessão ativa. |
 | Permissões por perfil e titularidade | Backend valida o perfil e o proprietário; rotas antigas também restringem o acesso ao próprio cadastro. |
-| Painéis por perfil | Aluno: saldo, vantagens, cupons, extrato, conta. Professor: instituição/departamento, envio, saldo, extrato, conta. Empresa: vantagens, cupons e conta. |
+| Painéis por perfil | Aluno: saldo, vantagens, cupons, extrato, histórico, conta. Professor: instituição/departamento, envio, saldo, extrato, histórico, conta. Empresa: vantagens, cupons e conta. Administrador: histórico de operações e conta. |
+| 2.3 Ciclo de vida do resgate (Release 3) | Padrão State (src/models/resgate/EstadosResgate.js). Estados: Solicitado, Aguardando utilização, Utilizado (Confirmado), Cancelado e Expirado; os três últimos são finais. Validade de 30 dias; a empresa confirma, o aluno cancela com devolução, e a rotina periódica expira os vencidos. Transição proibida retorna 409. |
+| 2.6 Histórico e reversão de operações (Release 3) | Padrão Command (src/models/operacoes/, invoker GerenciadorOperacoes). Envio e resgate viram operações registradas (Pendente, Efetivada, Falhou, Cancelada, Estornada). Envio pode ser agendado e cancelado enquanto pendente. O administrador estorna com motivo, gerando um lançamento ESTORNO; a transação original é preservada. |
 
 ## Decisões de negócio
 

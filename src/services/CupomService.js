@@ -1,19 +1,14 @@
-import crypto from 'node:crypto';
 import { getDatabase, withTransaction } from '../config/database.js';
-import { executarOperacao } from './OperacaoService.js';
-import { enfileirarEmail } from './EmailService.js';
+import { GerenciadorOperacoes } from './GerenciadorOperacoes.js';
+import { emailsDoCupom } from './NotificacaoService.js';
+import { ResgateDAO, SELECT_CUPOM } from '../dao/ResgateDAO.js';
+import { OperacaoDAO } from '../dao/OperacaoDAO.js';
+import { ResgateVantagem, cupomDTO } from '../models/ResgateVantagem.js';
+import { CUPOM_VENCIDO } from '../models/resgate/EstadosResgate.js';
+import { ResgateVantagemOperacao } from '../models/operacoes/ResgateVantagemOperacao.js';
 import * as v from '../utils/validation.js';
 
-const SELECT_CUPOM = 'SELECT r.*, t.quantidade, t.data_hora, COALESCE(r.vantagem_nome, va.nome) AS vantagem, COALESCE(r.empresa_nome, emp.nome) AS empresa, va.empresa_id, aluno.nome AS aluno_nome, aluno.email AS aluno_email, emp.email AS empresa_email FROM resgates_vantagens r JOIN transacoes t ON t.id = r.transacao_id JOIN vantagens va ON va.id = r.vantagem_id JOIN usuarios aluno ON aluno.id = r.aluno_id JOIN usuarios emp ON emp.id = va.empresa_id';
-
-function dto(row) {
-  return {
-    id: Number(row.transacao_id), codigo: row.codigo_cupom, vantagem: row.vantagem, empresa: row.empresa,
-    aluno: row.aluno_nome, quantidade: row.quantidade, dataHora: row.data_hora,
-    confirmadoEm: row.confirmado_em, status: row.confirmado_em ? 'UTILIZADO' : 'DISPONIVEL',
-    emailsPendentes: Number(row.emails_pendentes || 0), emailsEnviados: Number(row.emails_enviados || 0),
-  };
-}
+export { emailsDoCupom };
 
 function checarPerfil(actor) {
   if (!['ALUNO', 'EMPRESA'].includes(actor.tipo)) v.fail(403, 'Cupons disponíveis para alunos e empresas.');
@@ -22,46 +17,39 @@ function autorizado(actor, row) {
   return actor.tipo === 'ALUNO' ? Number(row.aluno_id) === actor.id : Number(row.empresa_id) === actor.id;
 }
 
-export async function emailsDoCupom(client, row) {
-  const detalhes = 'Código do cupom: ' + row.codigo_cupom + '\nVantagem: ' + row.vantagem + '\nParceiro: ' + row.empresa +
-    '\nAluno: ' + row.aluno_nome + '\nValor: ' + row.quantidade + ' moedas.\n\nApresente este código no estabelecimento para a troca presencial.';
-  await enfileirarEmail(client, {
-    transacaoId: row.transacao_id, chave: 'resgate-aluno:' + row.transacao_id, destinatario: row.aluno_email,
-    assunto: 'Seu cupom: ' + row.vantagem, texto: 'Olá, ' + row.aluno_nome + '!\n\nSeu resgate foi concluído.\n\n' + detalhes,
-  });
-  await enfileirarEmail(client, {
-    transacaoId: row.transacao_id, chave: 'resgate-empresa:' + row.transacao_id, destinatario: row.empresa_email,
-    assunto: 'Novo resgate: ' + row.vantagem, texto: 'Um aluno resgatou uma vantagem da sua empresa.\n\n' + detalhes +
-      '\n\nConfira o código na área de cupons da empresa e confirme a utilização na entrega.',
+/** Expira cupons vencidos. Usa o relógio do banco, o mesmo da seleção. */
+export async function expirarResgatesVencidos(limite = 100) {
+  const dao = new ResgateDAO();
+  return withTransaction(async (client) => {
+    const agora = (await client.query('SELECT NOW() AS agora')).rows[0].agora;
+    const ids = await dao.idsVencidos(client, limite);
+    for (const id of ids) {
+      const resgate = ResgateVantagem.fromRow(await dao.buscarCupom(client, id));
+      const anterior = resgate.status;
+      resgate.expirar(agora);
+      await dao.salvarTransicao(client, resgate, anterior);
+    }
+    return ids.length;
   });
 }
 
+/**
+ * Casos de uso do cupom. As regras de cada transição ficam nos estados (GoF State);
+ * este serviço apenas carrega o resgate, dispara o evento e persiste o resultado.
+ */
 export class CupomService {
+  constructor({ gerenciador = new GerenciadorOperacoes(), resgateDAO = new ResgateDAO(), operacaoDAO = new OperacaoDAO() } = {}) {
+    this.gerenciador = gerenciador;
+    this.resgates = resgateDAO;
+    this.operacoes = operacaoDAO;
+  }
+
   async resgatar(actor, dados, chave) {
     if (actor.tipo !== 'ALUNO') v.fail(403, 'Somente alunos podem resgatar vantagens.');
     const vantagemId = v.id(dados.vantagemId);
     const custoEsperado = v.integer(dados.custoEsperado, 'Custo da vantagem');
-    return executarOperacao(actor, chave, 'RESGATE', { vantagemId, custoEsperado }, async (client) => {
-      const vantagem = (await client.query(
-        'SELECT va.*, u.nome AS empresa_nome FROM vantagens va JOIN usuarios u ON u.id = va.empresa_id WHERE va.id = $1 AND va.ativa AND u.ativo FOR UPDATE OF va',
-        [vantagemId]
-      )).rows[0];
-      if (!vantagem) v.fail(404, 'Esta vantagem não está mais disponível.');
-      if (vantagem.custo_moedas !== custoEsperado) v.fail(409, 'O custo desta vantagem foi alterado. Atualize o catálogo antes de resgatar.');
-      const aluno = (await client.query('SELECT a.* FROM alunos a JOIN usuarios u ON u.id = a.usuario_id WHERE a.usuario_id = $1 AND u.ativo FOR UPDATE OF a', [actor.id])).rows[0];
-      if (!aluno || !aluno.rg || aluno.rg.trim().length < 4) v.fail(422, 'Complete seu cadastro com o RG antes de resgatar.');
-      if (aluno.saldo_moedas < vantagem.custo_moedas) v.fail(409, 'Seu saldo é insuficiente para resgatar esta vantagem.');
-      const transacao = (await client.query("INSERT INTO transacoes (quantidade, tipo) VALUES ($1, 'RESGATE') RETURNING id", [vantagem.custo_moedas])).rows[0];
-      const codigo = 'ME-' + crypto.randomBytes(16).toString('hex').toUpperCase();
-      await client.query(
-        'INSERT INTO resgates_vantagens (transacao_id, aluno_id, vantagem_id, codigo_cupom, vantagem_nome, empresa_nome) VALUES ($1, $2, $3, $4, $5, $6)',
-        [transacao.id, actor.id, vantagemId, codigo, vantagem.nome, vantagem.empresa_nome]
-      );
-      await client.query('UPDATE alunos SET saldo_moedas = saldo_moedas - $1 WHERE usuario_id = $2', [vantagem.custo_moedas, actor.id]);
-      const row = (await client.query(SELECT_CUPOM + ' WHERE r.transacao_id = $1', [transacao.id])).rows[0];
-      await emailsDoCupom(client, row);
-      return { cupom: { ...dto(row), emailsPendentes: 2 }, saldoMoedas: aluno.saldo_moedas - vantagem.custo_moedas };
-    });
+    const operacao = new ResgateVantagemOperacao({ solicitanteId: actor.id, dados: { alunoId: actor.id, vantagemId, custoEsperado } });
+    return this.gerenciador.executarImediata(actor, chave, operacao);
   }
 
   async listar(actor, antesDe) {
@@ -74,11 +62,12 @@ export class CupomService {
       [actor.id, cursor]
     );
     const summary = (await getDatabase().query(
-      'SELECT count(*) AS total, count(*) FILTER (WHERE r.confirmado_em IS NULL) AS disponiveis, COALESCE(sum(t.quantidade), 0) AS moedas FROM resgates_vantagens r JOIN vantagens va ON va.id = r.vantagem_id JOIN transacoes t ON t.id = r.transacao_id WHERE ' + filter,
+      "SELECT count(*) AS total, count(*) FILTER (WHERE r.status = 'AGUARDANDO_UTILIZACAO' AND r.expira_em >= NOW()) AS disponiveis, COALESCE(sum(t.quantidade) FILTER (WHERE r.status <> 'CANCELADO'), 0) AS moedas FROM resgates_vantagens r JOIN vantagens va ON va.id = r.vantagem_id JOIN transacoes t ON t.id = r.transacao_id WHERE " + filter,
       [actor.id]
     )).rows[0];
+    const agora = new Date();
     return {
-      cupons: rows.slice(0, 50).map(dto), proximo: rows.length > 50 ? Number(rows[49].transacao_id) : null,
+      cupons: rows.slice(0, 50).map((row) => cupomDTO(row, actor, agora)), proximo: rows.length > 50 ? Number(rows[49].transacao_id) : null,
       resumo: { total: Number(summary.total), disponiveis: Number(summary.disponiveis), moedas: Number(summary.moedas) },
     };
   }
@@ -88,27 +77,60 @@ export class CupomService {
     const clean = v.text(codigo, 'código do cupom', 50).toUpperCase();
     const row = (await getDatabase().query(SELECT_CUPOM + ' WHERE r.codigo_cupom = $1 AND va.empresa_id = $2', [clean, actor.id])).rows[0];
     if (!row) v.fail(404, 'Cupom não encontrado para sua empresa.');
-    return dto(row);
+    return cupomDTO(row, actor);
+  }
+
+  /**
+   * Dispara um evento no estado atual. Se o prazo já terminou, o estado recusa o evento e o resgate
+   * é marcado como Expirado; essa mudança é gravada e o erro só é devolvido depois do COMMIT.
+   */
+  async #transicionar(cupomId, actor, evento) {
+    const agora = new Date();
+    const resultado = await withTransaction(async (client) => {
+      const row = await this.resgates.buscarCupom(client, v.id(cupomId), { bloquear: true });
+      if (!row || !autorizado(actor, row)) v.fail(404, actor.tipo === 'EMPRESA' ? 'Cupom não encontrado para sua empresa.' : 'Cupom não encontrado.');
+      const resgate = ResgateVantagem.fromRow(row);
+      const anterior = resgate.status;
+      try {
+        await evento({ client, row, resgate, anterior, agora });
+      } catch (error) {
+        if (error.code !== CUPOM_VENCIDO) throw error;
+        const atual = ResgateVantagem.fromRow(row);
+        atual.expirar(agora);
+        await this.resgates.salvarTransicao(client, atual, anterior);
+        return { erro: error };
+      }
+      return { row, resgate };
+    });
+    if (resultado.erro) throw resultado.erro;
+    return resultado;
   }
 
   async confirmar(actor, cupomId) {
     if (actor.tipo !== 'EMPRESA') v.fail(403, 'Somente empresas podem confirmar a utilização.');
-    return withTransaction(async (client) => {
-      const row = (await client.query(SELECT_CUPOM + ' WHERE r.transacao_id = $1 AND va.empresa_id = $2 FOR UPDATE OF r', [v.id(cupomId), actor.id])).rows[0];
-      if (!row) v.fail(404, 'Cupom não encontrado para sua empresa.');
-      if (!row.confirmado_em) {
-        const updated = (await client.query('UPDATE resgates_vantagens SET confirmado_em = NOW(), confirmado_por = $2 WHERE transacao_id = $1 RETURNING confirmado_em', [row.transacao_id, actor.id])).rows[0];
-        row.confirmado_em = updated.confirmado_em;
-      }
-      return dto(row);
+    const { row, resgate } = await this.#transicionar(cupomId, actor, async ({ client, resgate, anterior, agora }) => {
+      resgate.confirmar(agora);
+      await this.resgates.salvarTransicao(client, resgate, anterior, { confirmadoPor: actor.id });
     });
+    return cupomDTO({ ...row, status: resgate.status, confirmado_em: resgate.confirmadoEm }, actor);
+  }
+
+  /** O aluno cancela o próprio resgate: o estado autoriza e a devolução das moedas é um estorno (Command). */
+  async cancelar(actor, cupomId) {
+    if (actor.tipo !== 'ALUNO') v.fail(403, 'Somente o aluno pode cancelar o próprio resgate.');
+    const { row } = await this.#transicionar(cupomId, actor, async ({ resgate, agora }) => {
+      resgate.clonar().cancelar(agora);
+    });
+    const operacao = await this.operacoes.buscarPorTransacao(getDatabase(), row.transacao_id);
+    if (!operacao) v.fail(409, 'Este resgate não possui operação registrada para cancelamento.');
+    const resultado = await this.gerenciador.reverter(actor, operacao.id, 'Cancelamento do resgate solicitado pelo aluno.');
+    return { cupom: resultado.cupom, saldoMoedas: resultado.saldoMoedas, operacao: resultado.operacao };
   }
 
   async reenviar(actor, cupomId) {
     checarPerfil(actor);
-    await withTransaction(async (client) => {
-      const row = (await client.query(SELECT_CUPOM + ' WHERE r.transacao_id = $1 FOR UPDATE OF r', [v.id(cupomId)])).rows[0];
-      if (!row || !autorizado(actor, row)) v.fail(404, 'Cupom não encontrado.');
+    await this.#transicionar(cupomId, actor, async ({ client, row, resgate, agora }) => {
+      resgate.reenviar(agora);
       if (Date.now() - new Date(row.ultimo_reenvio_em).getTime() < 60000) v.fail(429, 'Aguarde um minuto antes de solicitar outro envio.');
       const pending = (await client.query('SELECT processando_ate FROM emails_pendentes WHERE transacao_id = $1 FOR UPDATE', [row.transacao_id])).rows;
       if (pending.some((item) => item.processando_ate && new Date(item.processando_ate).getTime() > Date.now())) v.fail(429, 'Um envio já está em processamento. Aguarde alguns instantes.');

@@ -6,3 +6,5 @@
 @media(max-width:430px){.benefit-grid{grid-template-columns:1fr}.form-row{grid-template-columns:1fr}.section-heading{flex-wrap:wrap}.benefit-image{height:190px}.auth-card h2{font-size:1.85rem}.search-bar{gap:8px}.search-bar .button{padding:12px}.summary-card:not(:first-child) .summary-value{font-size:1.7rem}}
 
 .dialog-feedback{padding:12px 15px;background:var(--green-soft);color:var(--green);border-radius:10px;font-size:.83rem}.dialog-feedback.error{background:#fae9e9;color:var(--danger)}
+/* Release 3: situação de cupons (2.3) e de operações (2.6) */
+.badge.warning{background:#fbf3de;color:#7d621c}.badge.danger{background:#f9e9e9;color:var(--danger)}.table-actions{display:flex;flex-wrap:wrap;gap:8px}.table-actions .button{padding:7px 12px;font-size:.78rem}#reversal-form{gap:16px}

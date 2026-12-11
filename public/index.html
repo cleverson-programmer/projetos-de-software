@@ -78,6 +78,8 @@
               <label>Aluno<select name="alunoId" id="transfer-student" required><option value="">Selecione um aluno</option></select></label>
               <label>Quantidade de moedas<input name="quantidade" type="number" required min="1" max="2147483647" step="1" inputmode="numeric"></label>
               <label>Motivo do reconhecimento<textarea name="motivo" required maxlength="2000" rows="5" placeholder="O que este aluno fez de especial?"></textarea></label>
+              <label>Agendar envio (opcional)<input name="agendarPara" id="transfer-schedule" type="datetime-local"></label>
+              <p class="note">Deixe em branco para enviar agora. Um envio agendado fica pendente e pode ser cancelado no Histórico; o saldo é conferido no horário do envio.</p>
               <button class="button primary" type="submit">Enviar reconhecimento</button>
             </form>
           </div>
@@ -113,6 +115,10 @@
         <div class="section-heading"><div><h2>Seu histórico de moedas</h2><p class="muted">Recebimentos, envios e trocas registrados na sua conta.</p></div><span id="statement-balance" class="balance-pill"></span></div>
         <div class="card table-wrapper"><table><thead><tr><th>Data</th><th>Movimentação</th><th>Detalhes</th><th>Moedas</th></tr></thead><tbody id="statement-body"></tbody></table></div><button id="more-statement" class="button secondary hidden" type="button">Carregar mais movimentações</button>
       </section>
+      <section id="panel-history" class="panel hidden" aria-label="Histórico de operações">
+        <div class="section-heading"><div><h2>Histórico de operações</h2><p class="muted" id="history-subtitle">Envios, resgates e estornos registrados, com a situação de cada um.</p></div></div>
+        <div class="card table-wrapper"><table><thead><tr><th>Data</th><th>Operação</th><th>Detalhes</th><th>Situação</th><th>Ações</th></tr></thead><tbody id="history-body"></tbody></table></div><button id="more-history" class="button secondary hidden" type="button">Carregar mais operações</button>
+      </section>
       <section id="panel-account" class="panel hidden" aria-label="Minha conta">
         <div class="card editor-card"><h2>Meu cadastro</h2><form id="account-form"></form></div>
         <details class="card danger-zone"><summary>Desativar minha conta</summary><p>Você deixará de acessar a conta. Seu histórico e os registros das moedas serão preservados.</p><form id="deactivate-form"><label>Confirme sua senha<input name="senhaAtual" type="password" required maxlength="128" autocomplete="current-password"></label><label class="check-label"><input type="checkbox" required>Entendo e quero desativar minha conta.</label><button class="button danger" type="submit">Desativar conta</button></form></details>
@@ -121,6 +127,7 @@
   </div>
 
   <dialog id="redeem-dialog" class="modal"><div id="redeem-content"></div><div class="button-row"><button class="button primary" id="confirm-redeem" type="button">Confirmar resgate</button><button class="button secondary" data-close="redeem-dialog" type="button">Cancelar</button></div></dialog>
+  <dialog id="reversal-dialog" class="modal"><form id="reversal-form"><div><span class="eyebrow">ESTORNO ADMINISTRATIVO</span><h2>Estornar operação</h2><div id="reversal-content"></div></div><label>Motivo do estorno<textarea name="motivo" required maxlength="500" rows="3" placeholder="Por que esta operação está sendo revertida?"></textarea></label><div class="button-row"><button class="button danger" type="submit">Confirmar estorno</button><button class="button secondary" data-close="reversal-dialog" type="button">Voltar</button></div></form></dialog>
   <dialog id="coupon-dialog" class="modal"><div id="coupon-detail"></div><button class="button secondary" data-close="coupon-dialog" type="button">Fechar</button></dialog>
 </body>
 </html>

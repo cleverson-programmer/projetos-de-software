@@ -9,6 +9,7 @@ export class ContaDAO {
     const row = rows[0];
     if (!row) return null;
     const result = { id: Number(row.id), nome: row.nome, email: row.email, login: row.login, tipo: row.tipo };
+    if (row.tipo === 'ADMIN') return result;
     if (row.tipo === 'EMPRESA') return { ...result, cnpj: row.cnpj, descricao: row.descricao || '' };
     result.instituicaoId = Number(row.instituicao_id);
     result.instituicao = { id: Number(row.instituicao_id), nome: row.instituicao_nome, endereco: row.instituicao_endereco };

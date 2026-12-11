@@ -108,10 +108,17 @@ export function createAppServer() {
         if (req.method === 'POST' && route === '/api/resgates') return await operacoes.resgatar(req, res);
         if (req.method === 'GET' && route === '/api/cupons') return await operacoes.listarCupons(req, res);
         if (req.method === 'GET' && route === '/api/cupons/conferir') return await operacoes.conferir(req, res);
-        const cupom = route.match(/^\/api\/cupons\/(\d+)\/(confirmar|reenviar)$/);
+        const cupom = route.match(/^\/api\/cupons\/(\d+)\/(confirmar|cancelar|reenviar)$/);
         if (cupom && req.method === 'POST') {
-          return cupom[2] === 'confirmar' ? await operacoes.confirmar(req, res, cupom[1]) : await operacoes.reenviar(req, res, cupom[1]);
+          if (cupom[2] === 'confirmar') return await operacoes.confirmar(req, res, cupom[1]);
+          if (cupom[2] === 'cancelar') return await operacoes.cancelarCupom(req, res, cupom[1]);
+          return await operacoes.reenviar(req, res, cupom[1]);
         }
+        if (req.method === 'GET' && route === '/api/operacoes') return await operacoes.listarOperacoes(req, res);
+        const operacao = route.match(/^\/api\/operacoes\/(\d+)(?:\/(cancelar|estornar))?$/);
+        if (operacao && req.method === 'GET' && !operacao[2]) return await operacoes.buscarOperacao(req, res, operacao[1]);
+        if (operacao && req.method === 'POST' && operacao[2] === 'cancelar') return await operacoes.cancelarOperacao(req, res, operacao[1]);
+        if (operacao && req.method === 'POST' && operacao[2] === 'estornar') return await operacoes.estornarOperacao(req, res, operacao[1]);
         if (req.method === 'GET' && route === '/api/vantagens') return await operacoes.listarVantagens(req, res);
         if (req.method === 'POST' && route === '/api/vantagens') return await operacoes.criarVantagem(req, res);
         if (req.method === 'POST' && route === '/api/vantagens/foto') return await operacoes.enviarFoto(req, res);

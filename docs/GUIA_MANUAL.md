@@ -57,7 +57,7 @@ Este roteiro não foi executado automaticamente. Usar uma base de demonstração
 - Não permitir resgate com saldo insuficiente.
 - Abrir confirmação do resgate, alterar o preço na empresa em outra sessão e confirmar: deve pedir atualização, sem cobrar o novo preço.
 - Na empresa.demo, procurar o código, conferir aluno/vantagem e confirmar a utilização presencial.
-- Conferir estado Utilizado no aluno. Confirmar novamente não deve cobrar ou alterar saldo.
+- Conferir estado Utilizado no aluno. Confirmar novamente pela API deve retornar 409 (transição não permitida), sem cobrar ou alterar saldo.
 - Pausar/editar a vantagem depois do resgate não altera o nome/valor do cupom emitido.
 - Solicitar reenvio depois de um minuto; código e saldo devem permanecer iguais.
 
@@ -74,3 +74,34 @@ Este roteiro não foi executado automaticamente. Usar uma base de demonstração
 - Históricos/saldos/cupons não são apagados. Vantagens de empresa desativada deixam de aceitar novos resgates.
 - Contas desativadas continuam reservando seus identificadores únicos; reativação é administrativa.
 - Reiniciar sem remover volumes: contas, senhas alteradas, fotos, saldos e cupons devem permanecer.
+
+## 9. Release 3, funcionalidade 2.3: ciclo de vida do resgate (State)
+
+Detalhes de projeto em [Release-3/IMPLEMENTACAO.md](Release-3/IMPLEMENTACAO.md).
+
+- Com o aluno.demo com saldo, resgatar uma vantagem. O cupom aparece como **Aguardando utilização**, com "Válido até" 30 dias depois e os botões **Cancelar resgate** e **Reenviar emails**.
+- Na empresa dona da vantagem, o mesmo cupom mostra **Confirmar utilização** e não mostra Cancelar. Confirmar: o cupom passa a **Utilizado** e os botões de ação somem nos dois perfis.
+- Pela API, confirmar ou cancelar um cupom Utilizado retorna 409 com "Transição não permitida".
+- Resgatar outra vantagem e, no aluno, clicar em **Cancelar resgate**. O cupom passa a **Cancelado**, as moedas voltam ao saldo e o extrato mostra "Resgate cancelado · moedas devolvidas", com o resgate original marcado como estornado. No Mailpit, aluno e empresa recebem o aviso de cancelamento.
+- Na empresa, um cupom Cancelado não pode ser confirmado.
+- Expiração, somente em uma base descartável: em um cupom Aguardando, alterar expira_em para o passado (por exemplo, `UPDATE resgates_vantagens SET expira_em = NOW() - INTERVAL '1 minute' WHERE transacao_id = <id>`).
+  - Tentar confirmar: deve retornar 409 com "prazo" e o cupom passa a **Expirado**.
+  - Alternativa: aguardar até 1 minuto ou executar `npm run jobs:once` para a rotina expirá-lo.
+  - Moedas de cupom expirado não são devolvidas.
+
+## 10. Release 3, funcionalidade 2.6: histórico e reversão de operações (Command)
+
+- No professor.demo, em Enviar moedas, preencher "Agendar envio" com um horário futuro. A mensagem informa o agendamento e o saldo não muda.
+- Em **Histórico**, a operação aparece como **Pendente**, com "Agendada para" e o botão **Cancelar**. Cancelar: ela passa a **Cancelada** e nada é movimentado.
+- Agendar outro envio para alguns minutos à frente e aguardar a rotina, que roda a cada minuto (ou executar `npm run jobs:once` depois do horário). A operação passa a **Efetivada**, o saldo muda e o aluno recebe o email.
+- Agendar um envio maior que o saldo: no horário, ele passa a **Falhou**, com o motivo, e nenhum saldo muda.
+- Enviar na hora (sem agendamento) e resgatar: as operações aparecem como Efetivadas no histórico do professor e do aluno. Tentativas recusadas por saldo também ficam registradas como Falhou.
+- O aluno vê apenas as operações em que participa. A empresa não tem histórico de operações. Nenhum deles tem o botão Estornar.
+- Entrar com admin.demo / Admin@123456. O painel mostra todas as operações, e as efetivadas de envio e resgate têm o botão **Estornar**.
+  - Estornar um envio informando o motivo: a original passa a **Estornada**, surge uma operação de Estorno e os extratos mostram o lançamento inverso.
+  - O mesmo estorno não pode ser repetido.
+  - Um estorno não pode ser estornado.
+  - Estornar um envio cujas moedas o aluno já gastou: deve ser recusado ("saldo ficaria negativo") e a tentativa fica como Falhou.
+  - Estornar um resgate Aguardando cancela o cupom e devolve as moedas.
+  - Estornar um resgate Utilizado ou Expirado é recusado.
+- Pela API, `POST /api/operacoes/:id/estornar` com professor ou aluno retorna 403; sem motivo, retorna 400.
